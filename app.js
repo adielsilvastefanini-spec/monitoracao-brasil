@@ -1015,6 +1015,19 @@ function fn12_escHtml(valor) {
     .replace(/'/g, "&#39;");
 }
 
+function fn12_normalizarFone(valor) {
+  var txt = String(valor ?? "-").replace(/\s+/g, " ").trim();
+  return txt || "-";
+}
+
+function fn12_atualizarAcoesSelecao() {
+  var selecionados = $('#tbodyEscalonamento .chk-escalonamento:checked').length;
+  var $btnMassa = $('#btnExcluirSelecionadosEscalonamento');
+  if ($btnMassa.length) {
+    $btnMassa.prop('disabled', selecionados === 0).toggleClass('d-none', selecionados === 0);
+  }
+}
+
 function fn12_renderizarTabelaEscalonamento(dados, filtroEmpresa, termoBusca) {
   var $tbody = $('#tbodyEscalonamento');
   if ($tbody.length === 0) {
@@ -1026,6 +1039,7 @@ function fn12_renderizarTabelaEscalonamento(dados, filtroEmpresa, termoBusca) {
 
   if (!dados || typeof dados !== "object" || Object.keys(dados).length === 0) {
     $tbody.html('<tr><td colspan="9" class="text-center text-muted p-3">Nenhum registro de escalonamento encontrado.</td></tr>');
+    fn12_atualizarAcoesSelecao();
     return;
   }
 
@@ -1059,14 +1073,12 @@ function fn12_renderizarTabelaEscalonamento(dados, filtroEmpresa, termoBusca) {
       var n = entrada.dados || {};
       var isFormatoAntigo = !rawNiveis;
 
-      var nivel = isFormatoAntigo
-        ? String(n.nivel ?? "-").trim() || "-"
-        : String(n.nivel ?? "-").trim() || "-";
+      var nivel = String(n.nivel ?? "-").trim() || "-";
       var gestor = String(n.gestor ?? n.nome ?? "-").trim() || "-";
       var cargo = String(n.cargo ?? "-").trim() || "-";
       var atendimento = String(n.atendimento ?? n.time ?? "-").trim() || "-";
-      var telefone = String(n.telefone ?? (isFormatoAntigo ? n.contato : "") ?? "-").trim() || "-";
-      var celular = String(n.celular ?? "-").trim() || "-";
+      var telefone = fn12_normalizarFone(n.telefone ?? (isFormatoAntigo ? n.contato : "") ?? "-");
+      var celular = fn12_normalizarFone(n.celular ?? "-");
       var emailRaw = String(n.email ?? (isFormatoAntigo ? n.obs : "") ?? "-").trim() || "-";
 
       if (termo) {
@@ -1104,8 +1116,15 @@ function fn12_renderizarTabelaEscalonamento(dados, filtroEmpresa, termoBusca) {
           ? `<a href="mailto:${fn12_escHtml(reg.emailRaw)}">${fn12_escHtml(reg.emailRaw)}</a>`
           : "-");
 
-    var acaoHtml = (reg.idx !== null && reg.idx !== undefined && String(reg.idx) !== "")
-      ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="excluirContatoEscalonamento('${fn12_escHtml(reg.empChave)}', '${fn12_escHtml(reg.idx)}')" title="Excluir"><i class="fas fa-trash-alt"></i></button>`
+    var temIdx = (reg.idx !== null && reg.idx !== undefined && String(reg.idx) !== "");
+    var empEsc = fn12_escHtml(reg.empChave);
+    var idxEsc = fn12_escHtml(reg.idx);
+
+    var acaoHtml = temIdx
+      ? `<div class="d-inline-flex align-items-center gap-1">
+           <input type="checkbox" class="form-check-input chk-escalonamento m-0" data-emp="${empEsc}" data-idx="${idxEsc}" title="Selecionar registro">
+           <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-excluir-escalonamento d-none" onclick="excluirContatoEscalonamento('${empEsc}', '${idxEsc}')" title="Excluir"><i class="fas fa-trash-alt"></i></button>
+         </div>`
       : "-";
 
     var tr = `<tr>
@@ -1114,10 +1133,10 @@ function fn12_renderizarTabelaEscalonamento(dados, filtroEmpresa, termoBusca) {
       <td>${fn12_escHtml(reg.gestor)}</td>
       <td>${fn12_escHtml(reg.cargo)}</td>
       <td>${fn12_escHtml(reg.atendimento)}</td>
-      <td>${fn12_escHtml(reg.telefone)}</td>
-      <td>${fn12_escHtml(reg.celular)}</td>
+      <td style="white-space: nowrap;">${fn12_escHtml(reg.telefone)}</td>
+      <td style="white-space: nowrap;">${fn12_escHtml(reg.celular)}</td>
       <td>${emailHtml}</td>
-      <td class="text-center">${acaoHtml}</td>
+      <td class="text-center" style="white-space: nowrap;">${acaoHtml}</td>
     </tr>`;
 
     $tbody.append(tr);
@@ -1126,8 +1145,16 @@ function fn12_renderizarTabelaEscalonamento(dados, filtroEmpresa, termoBusca) {
   if (linhas.length === 0) {
     $tbody.html('<tr><td colspan="9" class="text-center text-muted p-3">Nenhum registro encontrado para os filtros selecionados.</td></tr>');
   }
-}
 
+  $tbody.off('change', '.chk-escalonamento').on('change', '.chk-escalonamento', function() {
+    var $chk = $(this);
+    var $btn = $chk.closest('td').find('.btn-excluir-escalonamento');
+    $btn.toggleClass('d-none', !$chk.is(':checked'));
+    fn12_atualizarAcoesSelecao();
+  });
+
+  fn12_atualizarAcoesSelecao();
+}
 function fn_carregarEscalaPlantao() {
   var $div = $('#containerEscalaPlantao');
   if ($div.length === 0) return;
