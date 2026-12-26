@@ -1006,68 +1006,126 @@ function fn11_gerarCheckPoint() {
   var modalInstance = bootstrap.Modal.getInstance(modalElem) || new bootstrap.Modal(modalElem);
   modalInstance.show();
 }
+function fn12_escHtml(valor) {
+  return String(valor ?? "-")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function fn12_renderizarTabelaEscalonamento(dados, filtroEmpresa, termoBusca) {
   var $tbody = $('#tbodyEscalonamento');
+  if ($tbody.length === 0) {
+    $tbody = $('.modal.show table tbody, #modalEscalonamento table tbody');
+  }
   if ($tbody.length === 0) return;
+
   $tbody.empty();
 
-  if (!dados || Object.keys(dados).length === 0) {
-    $tbody.html('<tr><td colspan="5" class="text-center text-muted p-3">Nenhum registro de escalonamento encontrado.</td></tr>');
+  if (!dados || typeof dados !== "object" || Object.keys(dados).length === 0) {
+    $tbody.html('<tr><td colspan="9" class="text-center text-muted p-3">Nenhum registro de escalonamento encontrado.</td></tr>');
     return;
   }
 
+  var filtroNorm = (filtroEmpresa && String(filtroEmpresa).toUpperCase().trim() !== "TODAS")
+    ? String(filtroEmpresa).toUpperCase().trim()
+    : "TODAS";
+  var termo = termoBusca ? String(termoBusca).toLowerCase().trim() : "";
+  var linhas = [];
+
   Object.keys(dados).forEach(function(key) {
-    var itemEmpresa = dados[key];
-    var emp = itemEmpresa.empresa || key;
+    var itemEmpresa = dados[key] || {};
+    var empChave = String(key || itemEmpresa.empresa || "-").trim();
+    var emp = String(itemEmpresa.empresa || key || "-").trim();
 
-    if (filtroEmpresa && filtroEmpresa !== "TODAS" && emp.toUpperCase() !== filtroEmpresa.toUpperCase()) return;
+    if (
+      filtroNorm !== "TODAS" &&
+      emp.toUpperCase() !== filtroNorm &&
+      empChave.toUpperCase() !== filtroNorm
+    ) {
+      return;
+    }
 
-    // Se for formato de níveis em array (seus dados reais)
-    if (itemEmpresa.niveis && Array.isArray(itemEmpresa.niveis)) {
-      itemEmpresa.niveis.forEach(function(n) {
-        var nome = n.gestor || '-';
-        var cargo = `Nível ${n.nivel} - ${n.cargo || ''}`.trim();
-        var contato = [n.telefone, n.celular].filter(Boolean).filter(c => c !== '-').join(' / ') || '-';
-        var obs = [n.email, n.atendimento ? `Horário: ${n.atendimento}` : ''].filter(Boolean).filter(o => o !== '-').join(' | ') || '-';
+    var rawNiveis = itemEmpresa.niveis;
+    var entradas = Array.isArray(rawNiveis)
+      ? rawNiveis.map(function(n, idx) { return { idx: idx, dados: n }; })
+      : (rawNiveis && typeof rawNiveis === "object"
+          ? Object.keys(rawNiveis).map(function(k) { return { idx: k, dados: rawNiveis[k] }; })
+          : [{ idx: null, dados: itemEmpresa }]);
 
-        if (termoBusca) {
-          var termo = termoBusca.toLowerCase();
-          var fullText = `${emp} ${nome} ${cargo} ${contato} ${obs}`.toLowerCase();
-          if (fullText.indexOf(termo) === -1) return;
-        }
+    entradas.forEach(function(entrada) {
+      var n = entrada.dados || {};
+      var isFormatoAntigo = !rawNiveis;
 
-        var tr = `<tr>
-          <td><b>${emp}</b></td>
-          <td>${nome}</td>
-          <td>${cargo}</td>
-          <td>${contato}</td>
-          <td><small>${obs}</small></td>
-        </tr>`;
-        $tbody.append(tr);
-      });
-    } else {
-      // Suporte ao formato simples antigo
-      var nome = itemEmpresa.nome || '-';
-      var cargo = itemEmpresa.cargo || '-';
-      var contato = itemEmpresa.contato || '-';
-      var obs = itemEmpresa.obs || '-';
+      var nivel = isFormatoAntigo
+        ? String(n.nivel ?? "-").trim() || "-"
+        : String(n.nivel ?? "-").trim() || "-";
+      var gestor = String(n.gestor ?? n.nome ?? "-").trim() || "-";
+      var cargo = String(n.cargo ?? "-").trim() || "-";
+      var atendimento = String(n.atendimento ?? n.time ?? "-").trim() || "-";
+      var telefone = String(n.telefone ?? (isFormatoAntigo ? n.contato : "") ?? "-").trim() || "-";
+      var celular = String(n.celular ?? "-").trim() || "-";
+      var emailRaw = String(n.email ?? (isFormatoAntigo ? n.obs : "") ?? "-").trim() || "-";
 
-      if (termoBusca) {
-        var termo = termoBusca.toLowerCase();
-        var fullText = `${emp} ${nome} ${cargo} ${contato} ${obs}`.toLowerCase();
+      if (termo) {
+        var fullText = `${emp} ${nivel} ${gestor} ${cargo} ${atendimento} ${telefone} ${celular} ${emailRaw}`.toLowerCase();
         if (fullText.indexOf(termo) === -1) return;
       }
 
-      var tr = `<tr>
-        <td><b>${emp}</b></td>
-        <td>${nome}</td>
-        <td>${cargo}</td>
-        <td>${contato}</td>
-        <td>${obs}</td>
-      </tr>`;
-      $tbody.append(tr);
-    }
+      linhas.push({
+        empChave: empChave,
+        emp: emp,
+        idx: entrada.idx,
+        nivel: nivel,
+        gestor: gestor,
+        cargo: cargo,
+        atendimento: atendimento,
+        telefone: telefone,
+        celular: celular,
+        emailRaw: emailRaw
+      });
+    });
   });
+
+  linhas.sort(function(a, b) {
+    if (a.emp.toUpperCase() === b.emp.toUpperCase()) {
+      return a.nivel.localeCompare(b.nivel, undefined, { numeric: true, sensitivity: 'base' });
+    }
+    return a.emp.localeCompare(b.emp, undefined, { sensitivity: 'base' });
+  });
+
+  linhas.forEach(function(reg) {
+    var isUrl = /^https?:\/\//i.test(reg.emailRaw);
+    var emailHtml = isUrl
+      ? `<a href="${fn12_escHtml(reg.emailRaw)}" target="_blank" rel="noopener noreferrer" class="badge bg-primary text-decoration-none">Abrir Portal</a>`
+      : (reg.emailRaw !== "-" && reg.emailRaw !== ""
+          ? `<a href="mailto:${fn12_escHtml(reg.emailRaw)}">${fn12_escHtml(reg.emailRaw)}</a>`
+          : "-");
+
+    var acaoHtml = (reg.idx !== null && reg.idx !== undefined && String(reg.idx) !== "")
+      ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="excluirContatoEscalonamento('${fn12_escHtml(reg.empChave)}', '${fn12_escHtml(reg.idx)}')" title="Excluir"><i class="fas fa-trash-alt"></i></button>`
+      : "-";
+
+    var tr = `<tr>
+      <td><b>${fn12_escHtml(reg.emp)}</b></td>
+      <td class="text-center"><span class="badge-nivel badge-nivel-1">${fn12_escHtml(reg.nivel)}</span></td>
+      <td>${fn12_escHtml(reg.gestor)}</td>
+      <td>${fn12_escHtml(reg.cargo)}</td>
+      <td>${fn12_escHtml(reg.atendimento)}</td>
+      <td>${fn12_escHtml(reg.telefone)}</td>
+      <td>${fn12_escHtml(reg.celular)}</td>
+      <td>${emailHtml}</td>
+      <td class="text-center">${acaoHtml}</td>
+    </tr>`;
+
+    $tbody.append(tr);
+  });
+
+  if (linhas.length === 0) {
+    $tbody.html('<tr><td colspan="9" class="text-center text-muted p-3">Nenhum registro encontrado para os filtros selecionados.</td></tr>');
+  }
 }
 
 function fn_carregarEscalaPlantao() {
