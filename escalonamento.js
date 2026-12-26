@@ -1,4 +1,26 @@
-// Renderização da Matriz de Escalonamento
+function fn12_escHtmlEsc(valor) {
+  return String(valor ?? "-")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fn12_normalizarFoneEsc(valor) {
+  var txt = String(valor ?? "-").replace(/\s+/g, " ").trim();
+  return txt || "-";
+}
+
+function fn12_atualizarAcoesSelecaoEsc() {
+  var selecionados = $('#tbodyEscalonamento .chk-escalonamento:checked').length;
+  var $btnMassa = $('#btnExcluirSelecionadosEscalonamento');
+  if ($btnMassa.length) {
+    $btnMassa.prop('disabled', selecionados === 0).toggleClass('d-none', selecionados === 0);
+  }
+}
+
+// Renderização da Matriz de Escalonamento (fonte única + nowrap + seleção)
 function fn12_renderizarEscalonamento(filtroEmpresa = "TODAS", termoBusca = "") {
   var $tbody = $('#tbodyEscalonamento');
   if ($tbody.length === 0) {
@@ -8,46 +30,67 @@ function fn12_renderizarEscalonamento(filtroEmpresa = "TODAS", termoBusca = "") 
 
   $tbody.html('<tr><td colspan="9" class="text-center"><i class="fas fa-spinner fa-spin"></i> Carregando escalonamentos...</td></tr>');
 
-  firebase.database().ref("escalonamento").once("value").then(function(snapshot) {
+  var dbRef = (typeof db !== "undefined" && db) ? db : firebase.database();
+
+  dbRef.ref("escalonamento").once("value").then(function(snapshot) {
     $tbody.empty();
     var dadosFirebase = snapshot.val();
 
-    if (!dadosFirebase) {
+    if (!dadosFirebase || typeof dadosFirebase !== "object") {
       $tbody.html('<tr><td colspan="9" class="text-center">Nenhum registro encontrado.</td></tr>');
+      fn12_atualizarAcoesSelecaoEsc();
       return;
     }
 
-    termoBusca = termoBusca.toLowerCase().trim();
+    // Mantém memória e cache local alinhados com o Firebase
+    window.dadosEscalonamento = dadosFirebase;
+    try {
+      localStorage.setItem("escalonamento_local", JSON.stringify(dadosFirebase));
+    } catch (e) {}
+
+    var filtroNorm = filtroEmpresa ? String(filtroEmpresa).toUpperCase().trim() : "TODAS";
+    var termo = String(termoBusca || "").toLowerCase().trim();
     var todasAsLinhas = [];
 
-    // Desmembra empresas e seus respectivos múltiplos níveis
     Object.keys(dadosFirebase).forEach(function(key) {
-      var item = dadosFirebase[key];
-      var empresa = item.empresa || key || "-";
+      var item = dadosFirebase[key] || {};
+      var empChave = String(key || item.empresa || "-").trim();
+      var empresa = String(item.empresa || key || "-").trim();
 
-      if (filtroEmpresa !== "TODAS" && empresa.toUpperCase() !== filtroEmpresa.toUpperCase()) {
+      if (
+        filtroNorm !== "TODAS" &&
+        empresa.toUpperCase() !== filtroNorm &&
+        empChave.toUpperCase() !== filtroNorm
+      ) {
         return;
       }
 
-      var listaNiveis = Array.isArray(item.niveis) ? item.niveis : (item.niveis ? Object.values(item.niveis) : [item]);
+      var rawNiveis = item.niveis;
+      var entradas = Array.isArray(rawNiveis)
+        ? rawNiveis.map(function(c, idx) { return { idx: idx, dados: c }; })
+        : (rawNiveis && typeof rawNiveis === "object"
+            ? Object.keys(rawNiveis).map(function(k) { return { idx: k, dados: rawNiveis[k] }; })
+            : [{ idx: null, dados: item }]);
 
-      listaNiveis.forEach(function(c, index) {
-        var nivel = c.nivel || c.cargo || "-";
-        var gestor = c.gestor || "-";
-        var cargo = c.cargo || "-";
-        var atendimento = c.atendimento || c.time || "-";
-        var telefone = c.telefone || c.contato || "-";
-        var celular = c.celular || "-";
-        var email = c.email || "-";
+      entradas.forEach(function(entrada) {
+        var c = entrada.dados || {};
+        var nivel = String(c.nivel || c.cargo || "-").trim() || "-";
+        var gestor = String(c.gestor || "-").trim() || "-";
+        var cargo = String(c.cargo || "-").trim() || "-";
+        var atendimento = String(c.atendimento || c.time || "-").trim() || "-";
+        var telefone = fn12_normalizarFoneEsc(c.telefone || c.contato || "-");
+        var celular = fn12_normalizarFoneEsc(c.celular || "-");
+        var email = String(c.email || "-").trim() || "-";
 
-        if (termoBusca) {
-          var textoBusca = (empresa + nivel + gestor + cargo + atendimento + telefone + celular + email).toLowerCase();
-          if (!textoBusca.includes(termoBusca)) return;
+        if (termo) {
+          var textoBusca = (empresa + " " + nivel + " " + gestor + " " + cargo + " " + atendimento + " " + telefone + " " + celular + " " + email).toLowerCase();
+          if (!textoBusca.includes(termo)) return;
         }
 
         todasAsLinhas.push({
+          empChave: empChave,
           empresa: empresa,
-          index: index,
+          index: entrada.idx,
           nivel: nivel,
           gestor: gestor,
           cargo: cargo,
@@ -59,36 +102,43 @@ function fn12_renderizarEscalonamento(filtroEmpresa = "TODAS", termoBusca = "") 
       });
     });
 
-    // Ordenação por Empresa (A-Z) e Nível (0, 1, 2...)
     todasAsLinhas.sort(function(a, b) {
-      if (a.empresa === b.empresa) {
+      if (a.empresa.toUpperCase() === b.empresa.toUpperCase()) {
         return a.nivel.localeCompare(b.nivel, undefined, { numeric: true, sensitivity: 'base' });
       }
-      return a.empresa.localeCompare(b.empresa);
+      return a.empresa.localeCompare(b.empresa, undefined, { sensitivity: 'base' });
     });
 
-    // Montagem das linhas mantendo compatibilidade com as 9 colunas do index.html
     todasAsLinhas.forEach(function(reg) {
-      var isUrl = reg.email.startsWith("http://") || reg.email.startsWith("https://");
-      var linkEmail = isUrl 
-        ? `<a href="${reg.email}" target="_blank" class="badge bg-primary text-decoration-none">Abrir Portal</a>` 
-        : (reg.email !== '-' ? `<a href="mailto:${reg.email}">${reg.email}</a>` : '-');
+      var isUrl = /^https?:\/\//i.test(reg.email);
+      var linkEmail = isUrl
+        ? `<a href="${fn12_escHtmlEsc(reg.email)}" target="_blank" rel="noopener noreferrer" class="badge bg-primary text-decoration-none">Abrir Portal</a>`
+        : (reg.email !== '-' ? `<a href="mailto:${fn12_escHtmlEsc(reg.email)}">${fn12_escHtmlEsc(reg.email)}</a>` : '-');
+
+      var temIdx = (reg.index !== null && reg.index !== undefined && String(reg.index) !== "");
+      var empEsc = fn12_escHtmlEsc(reg.empChave);
+      var idxEsc = fn12_escHtmlEsc(reg.index);
+
+      var acaoHtml = temIdx
+        ? `<div class="d-inline-flex align-items-center gap-1">
+             <input type="checkbox" class="form-check-input chk-escalonamento m-0" data-emp="${empEsc}" data-idx="${idxEsc}" title="Selecionar registro">
+             <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-excluir-escalonamento d-none" onclick="excluirContatoEscalonamento('${empEsc}', '${idxEsc}')" title="Excluir">
+               <i class="fas fa-trash-alt"></i>
+             </button>
+           </div>`
+        : "-";
 
       var linhaHtml = `
         <tr>
-          <td><b>${reg.empresa}</b></td>
-          <td class="text-center"><span class="badge-nivel badge-nivel-1">${reg.nivel}</span></td>
-          <td>${reg.gestor}</td>
-          <td>${reg.cargo}</td>
-          <td>${reg.atendimento}</td>
-          <td>${reg.telefone}</td>
-          <td>${reg.celular}</td>
+          <td><b>${fn12_escHtmlEsc(reg.empresa)}</b></td>
+          <td class="text-center"><span class="badge-nivel badge-nivel-1">${fn12_escHtmlEsc(reg.nivel)}</span></td>
+          <td>${fn12_escHtmlEsc(reg.gestor)}</td>
+          <td>${fn12_escHtmlEsc(reg.cargo)}</td>
+          <td>${fn12_escHtmlEsc(reg.atendimento)}</td>
+          <td style="white-space: nowrap;">${fn12_escHtmlEsc(reg.telefone)}</td>
+          <td style="white-space: nowrap;">${fn12_escHtmlEsc(reg.celular)}</td>
           <td>${linkEmail}</td>
-          <td class="text-center">
-            <button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="excluirContatoEscalonamento('${reg.empresa}', ${reg.index})" title="Excluir">
-              <i class="fas fa-trash-alt"></i>
-            </button>
-          </td>
+          <td class="text-center" style="white-space: nowrap;">${acaoHtml}</td>
         </tr>
       `;
       $tbody.append(linhaHtml);
@@ -97,6 +147,14 @@ function fn12_renderizarEscalonamento(filtroEmpresa = "TODAS", termoBusca = "") 
     if (todasAsLinhas.length === 0) {
       $tbody.html('<tr><td colspan="9" class="text-center">Nenhum registro encontrado para os filtros selecionados.</td></tr>');
     }
+
+    $tbody.off('change', '.chk-escalonamento').on('change', '.chk-escalonamento', function() {
+      var $chk = $(this);
+      $chk.closest('td').find('.btn-excluir-escalonamento').toggleClass('d-none', !$chk.is(':checked'));
+      fn12_atualizarAcoesSelecaoEsc();
+    });
+
+    fn12_atualizarAcoesSelecaoEsc();
   }).catch(function(err) {
     console.error("Erro ao renderizar:", err);
     $tbody.html('<tr><td colspan="9" class="text-center text-danger">Erro ao carregar dados do Firebase.</td></tr>');
@@ -109,8 +167,7 @@ function abrirModalFormEscalonamento() {
   $('#esc_empresa_origem').val('');
   $('#esc_index').val('');
   $('#tituloFormEscalonamento').text('Cadastrar Novo Contato');
-  
-  // Utiliza a API do Bootstrap 5 para abrir o modal sem conflitos
+
   var modalEl = document.getElementById('modalFormEscalonamento');
   var modalInstance = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
   modalInstance.show();
@@ -120,20 +177,31 @@ function abrirModalFormEscalonamento() {
 function excluirContatoEscalonamento(empresa, index) {
   if (!confirm(`Deseja remover este registro da empresa ${empresa}?`)) return;
 
-  firebase.database().ref("escalonamento/" + empresa).once("value").then(function(snapshot) {
+  var dbRef = (typeof db !== "undefined" && db) ? db : firebase.database();
+  var refEmp = dbRef.ref("escalonamento/" + empresa);
+
+  refEmp.once("value").then(function(snapshot) {
     var dadosEmpresa = snapshot.val();
-    if (dadosEmpresa && Array.isArray(dadosEmpresa.niveis)) {
-      dadosEmpresa.niveis.splice(index, 1);
-      return firebase.database().ref("escalonamento/" + empresa).set(dadosEmpresa);
+    if (!dadosEmpresa) return;
+
+    if (Array.isArray(dadosEmpresa.niveis)) {
+      dadosEmpresa.niveis.splice(Number(index), 1);
+      return refEmp.set(dadosEmpresa);
+    }
+    if (dadosEmpresa.niveis && typeof dadosEmpresa.niveis === "object") {
+      return refEmp.child("niveis/" + index).remove();
     }
   }).then(function() {
-    fn12_renderizarEscalonamento();
+    localStorage.removeItem("escalonamento_local");
+    var filtro = $('#filtrosEmpresaEscalonamento button.active').attr('data-emp') || 'TODAS';
+    var termo = $('#inputSearchEscalonamento, #buscaEscalonamento').val() || '';
+    fn12_renderizarEscalonamento(filtro, termo);
   }).catch(function(err) {
     console.error("Erro ao excluir:", err);
   });
 }
 
-// Evento de salvamento (Salva o novo registro na lista da empresa)
+// Evento de salvamento (preserva demais campos do nó da empresa)
 $(document).on('submit', '#formEscalonamento', function(e) {
   e.preventDefault();
 
@@ -148,22 +216,32 @@ $(document).on('submit', '#formEscalonamento', function(e) {
     email: $('#esc_email').val() || "-"
   };
 
-  firebase.database().ref("escalonamento/" + empresa).once("value").then(function(snapshot) {
+  var dbRef = (typeof db !== "undefined" && db) ? db : firebase.database();
+  var refEmp = dbRef.ref("escalonamento/" + empresa);
+
+  refEmp.once("value").then(function(snapshot) {
     var dadosEmpresa = snapshot.val() || { empresa: empresa, niveis: [] };
-    var listaNiveis = Array.isArray(dadosEmpresa.niveis) ? dadosEmpresa.niveis : [];
+    var listaNiveis = Array.isArray(dadosEmpresa.niveis)
+      ? dadosEmpresa.niveis.slice()
+      : (dadosEmpresa.niveis && typeof dadosEmpresa.niveis === "object"
+          ? Object.values(dadosEmpresa.niveis)
+          : []);
 
     listaNiveis.push(novoRegistro);
 
-    return firebase.database().ref("escalonamento/" + empresa).set({
-      empresa: empresa,
+    return refEmp.update({
+      empresa: dadosEmpresa.empresa || empresa,
       niveis: listaNiveis
     });
   }).then(function() {
+    localStorage.removeItem("escalonamento_local");
     var modalEl = document.getElementById('modalFormEscalonamento');
     var modalInstance = bootstrap.Modal.getInstance(modalEl);
     if (modalInstance) modalInstance.hide();
 
-    fn12_renderizarEscalonamento();
+    var filtro = $('#filtrosEmpresaEscalonamento button.active').attr('data-emp') || 'TODAS';
+    var termo = $('#inputSearchEscalonamento, #buscaEscalonamento').val() || '';
+    fn12_renderizarEscalonamento(filtro, termo);
   }).catch(function(err) {
     console.error("Erro ao salvar:", err);
     alert("Erro ao salvar contato no Firebase.");
