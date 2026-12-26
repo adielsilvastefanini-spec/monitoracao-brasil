@@ -509,15 +509,19 @@ table.tabela-checkpoint td.cp-col-status {
             <input type="search" id="inputSearchEscalonamento" class="form-control form-control-sm" placeholder="🔍 Buscar por Nome, Empresa, Telefone...">
           </div>
           <div class="col-md-8 d-flex justify-content-end gap-1 flex-wrap align-items-center" id="filtrosEmpresaEscalonamento">
-            <button class="btn btn-sm btn-outline-dark active" data-emp="TODAS">Todas</button>
-            <button class="btn btn-sm btn-outline-primary" data-emp="EBT">EBT</button>
-            <button class="btn btn-sm btn-outline-warning" data-emp="Oi">Oi</button>
-            <button class="btn btn-sm btn-outline-purple" style="border-color:#8b5cf6; color:#8b5cf6;" data-emp="Vivo">Vivo</button>
-            <button class="btn btn-sm btn-outline-success" data-emp="Cirion">Cirion</button>
-            <button class="btn btn-sm btn-outline-danger" data-emp="SITA">SITA</button>
+            <button type="button" class="btn btn-sm btn-outline-dark active" data-emp="TODAS">Todas</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-emp="EBT">EBT</button>
+            <button type="button" class="btn btn-sm btn-outline-warning" data-emp="Oi">Oi</button>
+            <button type="button" class="btn btn-sm btn-outline-purple" style="border-color:#8b5cf6; color:#8b5cf6;" data-emp="Vivo">Vivo</button>
+            <button type="button" class="btn btn-sm btn-outline-success" data-emp="Cirion">Cirion</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-emp="SITA">SITA</button>
             <!-- BOTÃO DA VTAL ADICIONADO ABAIXO -->
-            <button class="btn btn-sm btn-outline-info" data-emp="VTAL">Vtal</button>
-            
+            <button type="button" class="btn btn-sm btn-outline-info" data-emp="VTAL">Vtal</button>
+
+            <button type="button" id="btnExcluirSelecionadosEscalonamento" class="btn btn-sm btn-danger d-none ms-1" disabled onclick="excluirSelecionadosEscalonamento()">
+              <i class="fas fa-trash-alt me-1"></i> Excluir selecionados
+            </button>
+
             <button class="btn btn-sm btn-success fw-bold ms-2" type="button" onclick="abrirModalFormEscalonamento()">
               <i class="fas fa-plus-circle me-1"></i> + Contato
             </button>
@@ -838,11 +842,11 @@ table.tabela-checkpoint td.cp-col-status {
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
 <!-- MÓDULOS INTERNOS DO SISTEMA -->
-<script src="escalonamento.js"></script>
-<script src="processos.js"></script>
-<script src="ferramentas.js"></script>
-<script src="plantao.js"></script>
-<script src="app.js"></script>
+  <script src="escalonamento.js?v=20261225_5"></script>
+  <script src="processos.js?v=20261225_4"></script>
+  <script src="ferramentas.js?v=20261225_4"></script>
+  <script src="plantao.js?v=20261225_4"></script>
+  <script src="app.js?v=20261225_4"></script>
 
 </body>
 </html>

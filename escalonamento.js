@@ -16,7 +16,10 @@ function fn12_atualizarAcoesSelecaoEsc() {
   var selecionados = $('#tbodyEscalonamento .chk-escalonamento:checked').length;
   var $btnMassa = $('#btnExcluirSelecionadosEscalonamento');
   if ($btnMassa.length) {
-    $btnMassa.prop('disabled', selecionados === 0).toggleClass('d-none', selecionados === 0);
+    $btnMassa
+      .prop('disabled', selecionados === 0)
+      .toggleClass('d-none', selecionados === 0)
+      .html(`<i class="fas fa-trash-alt me-1"></i> Excluir selecionados (${selecionados})`);
   }
 }
 
@@ -173,7 +176,7 @@ function abrirModalFormEscalonamento() {
   modalInstance.show();
 }
 
-// Evento de exclusão de contato
+// Evento de exclusão individual de contato
 function excluirContatoEscalonamento(empresa, index) {
   if (!confirm(`Deseja remover este registro da empresa ${empresa}?`)) return;
 
@@ -198,6 +201,54 @@ function excluirContatoEscalonamento(empresa, index) {
     fn12_renderizarEscalonamento(filtro, termo);
   }).catch(function(err) {
     console.error("Erro ao excluir:", err);
+  });
+}
+
+// Evento de exclusão em massa dos registros selecionados
+function excluirSelecionadosEscalonamento() {
+  var $checks = $('#tbodyEscalonamento .chk-escalonamento:checked');
+  if ($checks.length === 0) return;
+
+  if (!confirm(`Deseja remover ${$checks.length} registro(s) selecionado(s)?`)) return;
+
+  var porEmpresa = {};
+  $checks.each(function() {
+    var emp = String($(this).data('emp') || '').trim();
+    var idx = $(this).data('idx');
+    if (!emp || idx === undefined || idx === '') return;
+    if (!porEmpresa[emp]) porEmpresa[emp] = [];
+    porEmpresa[emp].push(idx);
+  });
+
+  var dbRef = (typeof db !== "undefined" && db) ? db : firebase.database();
+
+  var tarefas = Object.keys(porEmpresa).map(function(emp) {
+    var refEmp = dbRef.ref("escalonamento/" + emp);
+    var indices = porEmpresa[emp];
+
+    return refEmp.once("value").then(function(snapshot) {
+      var dadosEmpresa = snapshot.val();
+      if (!dadosEmpresa) return;
+
+      if (Array.isArray(dadosEmpresa.niveis)) {
+        var removerSet = new Set(indices.map(function(n) { return Number(n); }));
+        dadosEmpresa.niveis = dadosEmpresa.niveis.filter(function(_, i) { return !removerSet.has(i); });
+        return refEmp.set(dadosEmpresa);
+      }
+
+      if (dadosEmpresa.niveis && typeof dadosEmpresa.niveis === "object") {
+        return Promise.all(indices.map(function(k) { return refEmp.child("niveis/" + k).remove(); }));
+      }
+    });
+  });
+
+  Promise.all(tarefas).then(function() {
+    localStorage.removeItem("escalonamento_local");
+    var filtro = $('#filtrosEmpresaEscalonamento button.active').attr('data-emp') || 'TODAS';
+    var termo = $('#inputSearchEscalonamento, #buscaEscalonamento').val() || '';
+    fn12_renderizarEscalonamento(filtro, termo);
+  }).catch(function(err) {
+    console.error("Erro ao excluir selecionados:", err);
   });
 }
 
